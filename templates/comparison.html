@@ -1,0 +1,140 @@
+{% extends 'base.html' %}
+{% block title %}Porównanie Strategii: ROI vs Ryzyko — AurumVault BI{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h2 class="editorial-title fw-bold mb-1">Porównanie Strategii: Zwrot (ROI) vs Ryzyko (σ)</h2>
+        <p class="text-secondary small mb-0">
+            Zestawienie wszystkich zapisanych portfeli kryzysowych pod kątem zyskowności i odchylenia standardowego
+        </p>
+    </div>
+    <a href="{{ url_for('export_csv') }}" class="btn btn-emerald rounded-pill px-4">
+        ⬇ Pobierz raport CSV do Excela
+    </a>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="paper-card h-100">
+            <h5 class="editorial-title fw-bold mb-1">Stopa zwrotu ROI (%) wg strategii</h5>
+            <p class="small text-secondary mb-3">Im wyższy słupek, tym większy zysk wypracowany na danych NBP</p>
+            <canvas id="roiBarChart" height="150"></canvas>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="paper-card h-100">
+            <h5 class="editorial-title fw-bold mb-1">Wskaźnik ryzyka: Odchylenie standardowe (σ) i Max Drawdown</h5>
+            <p class="small text-secondary mb-3">Im niższe odchylenie standardowe, tym stabilniej portfel zachowywał się w kryzysie</p>
+            <canvas id="riskBarChart" height="150"></canvas>
+        </div>
+    </div>
+</div>
+
+<div class="paper-card">
+    <h5 class="editorial-title fw-bold mb-3">Tabela rankingowa wszystkich portfeli</h5>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr class="small text-secondary">
+                    <th>Poz.</th>
+                    <th>Strategia</th>
+                    <th>Okres NBP</th>
+                    <th>Start (PLN)</th>
+                    <th>Koniec (PLN)</th>
+                    <th>ROI (%)</th>
+                    <th>Odchylenie std. (σ)</th>
+                    <th>Max Drawdown</th>
+                    <th>Profil ryzyka</th>
+                </tr>
+            </thead>
+            <tbody class="num-tabular">
+                {% for s in ranked %}
+                <tr>
+                    <td><span class="badge bg-dark">#{{ loop.index }}</span></td>
+                    <td>
+                        <strong>{{ s.strategy.name }}</strong><br>
+                        <span style="font-size: 0.75rem;" class="text-secondary">
+                            XAU {{ s.strategy.w_xau }}% • CHF {{ s.strategy.w_chf }}% • EUR {{ s.strategy.w_eur }}% • USD {{ s.strategy.w_usd }}% • GBP {{ s.strategy.w_gbp }}%
+                        </span>
+                    </td>
+                    <td class="small">{{ s.start_date }} → {{ s.end_date }}</td>
+                    <td>{{ "{:,.0f}".format(s.strategy.initial_capital) }} zł</td>
+                    <td class="fw-bold">{{ "{:,.2f}".format(s.final_value_pln) }} zł</td>
+                    <td class="fw-bold {% if s.roi_pct >= 0 %}text-success{% else %}text-danger{% endif %}">
+                        {{ '+' if s.roi_pct >= 0 else '' }}{{ s.roi_pct }}%
+                    </td>
+                    <td class="fw-semibold text-warning">{{ s.annual_volatility_pct }}%</td>
+                    <td class="text-danger">-{{ s.max_dd_pct }}%</td>
+                    <td><span class="badge bg-{{ s.risk_badge }}-subtle text-{{ s.risk_badge }}">{{ s.risk_label }}</span></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center text-secondary py-4">Brak zapisanych strategii.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const labels = {{ chart_names | tojson }};
+const rois = {{ chart_rois | tojson }};
+const vols = {{ chart_vols | tojson }};
+const dds = {{ chart_dds | tojson }};
+
+if (labels.length > 0) {
+    new Chart(document.getElementById('roiBarChart'), {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Stopa zwrotu ROI (%)',
+                data: rois,
+                backgroundColor: rois.map(v => v >= 0 ? '#0F4C3A' : '#DC2626'),
+                borderRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            scales: {
+                x: { ticks: { color: '#475569' }, grid: { display: false } },
+                y: { ticks: { color: '#475569' }, grid: { color: '#E2E8F0' } }
+            }
+        }
+    });
+
+    new Chart(document.getElementById('riskBarChart'), {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Odchylenie standardowe roczne σ (%)',
+                    data: vols,
+                    backgroundColor: '#D97706',
+                    borderRadius: 6
+                },
+                {
+                    label: 'Maksymalne obsunięcie Max DD (%)',
+                    data: dds,
+                    backgroundColor: '#94A3B8',
+                    borderRadius: 6
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            scales: {
+                x: { ticks: { color: '#475569' }, grid: { display: false } },
+                y: { ticks: { color: '#475569' }, grid: { color: '#E2E8F0' } }
+            }
+        }
+    });
+}
+</script>
+{% endblock %}

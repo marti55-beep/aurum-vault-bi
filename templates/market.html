@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% block title %}Notowania Złota i Walut NBP — AurumVault BI{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h2 class="editorial-title fw-bold mb-1">Notowania Rynkowe NBP (Złoto 1g i Waluty)</h2>
+        <p class="text-secondary small mb-0">
+            Oficjalne ceny złota (próba 1000) oraz kursy średnie Tabeli A Narodowego Banku Polskiego
+        </p>
+    </div>
+    <span class="badge rounded-pill px-3 py-2 text-dark" style="background: #DCFCE7; border: 1px solid #86EFAC;">
+        <span class="live-indicator"></span>Źródło: api.nbp.pl
+    </span>
+</div>
+
+<div class="paper-card mb-4">
+    <h5 class="editorial-title fw-bold mb-1">Cena 1 grama złota w PLN (ostatnie 6 miesięcy NBP)</h5>
+    <p class="small text-secondary mb-3">Wykres oficjalnych notowań publikowanych przez NBP w dni robocze</p>
+    <canvas id="goldHistoryChart" height="115"></canvas>
+</div>
+
+<div class="paper-card">
+    <h5 class="editorial-title fw-bold mb-3">Aktualne kursy aktywów w symulatorze</h5>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr class="small text-secondary">
+                    <th>Symbol</th>
+                    <th>Aktywo</th>
+                    <th>Aktualna cena NBP</th>
+                    <th>Zmiana (30 sesji)</th>
+                    <th>Data publikacji</th>
+                </tr>
+            </thead>
+            <tbody class="num-tabular">
+                {% for code, info in spots.items() %}
+                <tr>
+                    <td><span class="badge bg-dark">{{ code }}</span></td>
+                    <td class="fw-semibold">{{ info.name }}</td>
+                    <td class="fw-bold">{{ info.price }} {{ info.unit }}</td>
+                    <td class="{% if info.change_30d >= 0 %}text-success{% else %}text-danger{% endif %} fw-semibold">
+                        {{ '+' if info.change_30d > 0 else '' }}{{ info.change_30d }}%
+                    </td>
+                    <td class="text-secondary small">{{ info.date }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const gDates = {{ gold_dates | tojson }};
+const gPrices = {{ gold_prices | tojson }};
+if (gDates.length > 0) {
+    new Chart(document.getElementById('goldHistoryChart'), {
+        type: 'line',
+        data: {
+            labels: gDates,
+            datasets: [{
+                label: 'Cena 1g złota (PLN)',
+                data: gPrices,
+                borderColor: '#D97706',
+                backgroundColor: 'rgba(217, 119, 6, 0.12)',
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.2,
+                pointRadius: 1.5
+            }]
+        },
+        options: {
+            responsive: true,
+            scales: {
+                x: { ticks: { color: '#64748B', maxTicksLimit: 9 }, grid: { display: false } },
+                y: { ticks: { color: '#64748B' }, grid: { color: '#E2E8F0' } }
+            }
+        }
+    });
+}
+</script>
+{% endblock %}

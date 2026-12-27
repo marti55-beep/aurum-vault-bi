@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}Logowanie — AurumVault BI{% endblock %}
+
+{% block auth_content %}
+<div class="row justify-content-center align-items-center" style="min-height: 78vh;">
+    <div class="col-md-5 col-lg-4">
+        <div class="paper-card p-4 shadow-sm">
+            <div class="text-center mb-4">
+                <img src="{{ url_for('static', filename='icons/icon-192.png') }}" width="56" height="56" class="rounded-3 mb-2" alt="Logo">
+                <h3 class="editorial-title fw-bold mb-1">AurumVault <span style="color: #D97706;">BI</span></h3>
+                <p class="text-secondary small mb-0">Symulator Portfela Kryzysowego • Złoto i Waluty NBP</p>
+            </div>
+            <form method="POST">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary">Login</label>
+                    <input type="text" name="username" class="form-control" value="student" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary">Hasło</label>
+                    <input type="password" name="password" class="form-control" value="haslo123" required>
+                </div>
+                <button type="submit" class="btn btn-emerald w-100 rounded-pill py-2 mt-2">Otwórz symulator</button>
+            </form>
+            <div class="text-center mt-3 small text-secondary">
+                Konto pokazowe: <code>student</code> / <code>haslo123</code><br>
+                Nie masz konta? <a href="{{ url_for('register') }}" class="fw-semibold" style="color: #0F4C3A;">Zarejestruj się</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

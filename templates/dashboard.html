@@ -1,0 +1,392 @@
+{% extends 'base.html' %}
+{% block title %}Symulator Portfela Kryzysowego — AurumVault BI{% endblock %}
+
+{% block content %}
+<!-- Górny pasek nagłówkowy + Status API NBP -->
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <h2 class="editorial-title fw-bold mb-1">Symulator Portfela Kryzysowego</h2>
+        <p class="text-secondary small mb-0">
+            Testuj własne proporcje złota i walut obcych na rzeczywistych notowaniach Narodowego Banku Polskiego
+        </p>
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <span class="badge rounded-pill px-3 py-2 text-dark" style="background: #DCFCE7; border: 1px solid #86EFAC;">
+            <span class="live-indicator"></span>API NBP: {{ 'Notowania na żywo' if is_live else 'Cache SQLite' }}
+        </span>
+        <a href="{{ url_for('export_csv') }}" class="btn btn-sm btn-outline-dark rounded-pill fw-semibold px-3">
+            ⬇ Eksportuj CSV
+        </a>
+    </div>
+</div>
+
+<!-- Pasek aktualnych cen rynkowych NBP (Spot) -->
+<div class="row g-2 mb-4">
+    {% for code, info in spots.items() %}
+    <div class="col-6 col-md-4 col-xl">
+        <div class="kpi-pill h-100">
+            <div class="d-flex justify-content-between align-items-center">
+                <span class="small fw-semibold text-secondary">{{ info.name }}</span>
+                <span class="badge {% if info.change_30d >= 0 %}bg-success-subtle text-success{% else %}bg-danger-subtle text-danger{% endif %} num-tabular">
+                    {{ '+' if info.change_30d > 0 else '' }}{{ info.change_30d }}%
+                </span>
+            </div>
+            <div class="fs-5 fw-bold num-tabular mt-1" style="color: #111C19;">
+                {{ info.price }} <span class="fs-6 fw-normal text-secondary">{{ info.unit }}</span>
+            </div>
+            <div style="font-size: 0.72rem;" class="text-secondary">NBP • {{ info.date }}</div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="row g-4">
+    <!-- LEWA KOLUMNA (5/12): Konstruktor Portfela Kryzysowego (100% bilansowanie) -->
+    <div class="col-lg-5">
+        <div class="paper-card-accent">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h5 class="editorial-title fw-bold mb-0">Ułóż własny portfel</h5>
+                <span class="badge bg-success rounded-pill num-tabular" id="allocSumBadge">Suma: 100%</span>
+            </div>
+            <p class="small text-secondary mb-3">
+                Wpisz kwotę w PLN, wybierz miesiące z przeszłości i ustaw udział procentowy aktywów.
+            </p>
+
+            <!-- Gotowe presety jednym kliknięciem -->
+            <div class="mb-3">
+                <div class="small fw-semibold text-secondary mb-1">Szybkie szablony kryzysowe:</div>
+                <div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="btn btn-sm btn-outline-dark rounded-pill" onclick="applyPreset('Twierdza 50/30/20', 50, 30, 20, 0, 0, 0)">
+                        🪙 50% Złoto / 30% CHF / 20% EUR
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-dark rounded-pill" onclick="applyPreset('Bezpieczna Przystań', 40, 35, 0, 25, 0, 0)">
+                        🛡️ 40% XAU / 35% CHF / 25% USD
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-dark rounded-pill" onclick="applyPreset('Równy Koszyk 4 Aktywów', 25, 25, 25, 25, 0, 0)">
+                        ⚖️ Po 25% (XAU/CHF/EUR/USD)
+                    </button>
+                </div>
+            </div>
+
+            <form method="POST">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold text-secondary mb-1">Nazwa strategii</label>
+                    <input type="text" name="name" id="stratName" class="form-control form-control-sm" value="Portfel Złoto-Frankowy" required>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-secondary mb-1">Kwota inwestycji (PLN)</label>
+                        <input type="number" step="100" min="100" name="initial_capital" class="form-control form-control-sm num-tabular" value="10000" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold text-secondary mb-1">Okres z bazy NBP</label>
+                        <select name="period_preset" id="periodPreset" class="form-select form-select-sm" onchange="toggleCustomDates()">
+                            <option value="1M">Ostatni 1 miesiąc</option>
+                            <option value="3M">Ostatnie 3 miesiące</option>
+                            <option value="6M" selected>Ostatnie 6 miesięcy</option>
+                            <option value="12M">Ostatnie 12 miesięcy</option>
+                            <option value="CUSTOM">Wybierz dokładne daty...</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3 d-none" id="customDateRow">
+                    <div class="col-6">
+                        <label class="form-label small text-secondary mb-1">Od daty</label>
+                        <input type="date" name="start_date" class="form-control form-control-sm" value="{{ default_start }}">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small text-secondary mb-1">Do daty</label>
+                        <input type="date" name="end_date" class="form-control form-control-sm" value="{{ default_end }}">
+                    </div>
+                </div>
+
+                <!-- Suwaki alokacji aktywów (automatyczna suma = 100%) -->
+                <div class="p-3 rounded-3 mb-3" style="background: #FAF9F6; border: 1px solid #E2E0D8;">
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between small">
+                            <span class="fw-semibold" style="color: #B45309;">🪙 Złoto (XAU — NBP)</span>
+                            <strong class="num-tabular" id="lbl_xau">50%</strong>
+                        </div>
+                        <input type="range" class="form-range" min="0" max="100" step="5" id="w_xau" name="w_xau" value="50" oninput="rebalanceWeights('xau')">
+                    </div>
+
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between small">
+                            <span class="fw-semibold" style="color: #0F4C3A;">🇨🇭 Frank szwajcarski (CHF)</span>
+                            <strong class="num-tabular" id="lbl_chf">30%</strong>
+                        </div>
+                        <input type="range" class="form-range" min="0" max="100" step="5" id="w_chf" name="w_chf" value="30" oninput="rebalanceWeights('chf')">
+                    </div>
+
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between small">
+                            <span class="fw-semibold" style="color: #2563EB;">🇪🇺 Euro (EUR)</span>
+                            <strong class="num-tabular" id="lbl_eur">20%</strong>
+                        </div>
+                        <input type="range" class="form-range" min="0" max="100" step="5" id="w_eur" name="w_eur" value="20" oninput="rebalanceWeights('eur')">
+                    </div>
+
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between small">
+                            <span class="fw-semibold" style="color: #7C3AED;">🇺🇸 Dolar amerykański (USD)</span>
+                            <strong class="num-tabular" id="lbl_usd">0%</strong>
+                        </div>
+                        <input type="range" class="form-range" min="0" max="100" step="5" id="w_usd" name="w_usd" value="0" oninput="rebalanceWeights('usd')">
+                    </div>
+
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between small">
+                            <span class="fw-semibold" style="color: #DB2777;">🇬🇧 Funt brytyjski (GBP)</span>
+                            <strong class="num-tabular" id="lbl_gbp">0%</strong>
+                        </div>
+                        <input type="range" class="form-range" min="0" max="100" step="5" id="w_gbp" name="w_gbp" value="0" oninput="rebalanceWeights('gbp')">
+                    </div>
+
+                    <div>
+                        <div class="d-flex justify-content-between small">
+                            <span class="fw-semibold text-secondary">🇵🇱 Gotówka w złotówkach (PLN)</span>
+                            <strong class="num-tabular" id="lbl_pln">0%</strong>
+                        </div>
+                        <input type="range" class="form-range" min="0" max="100" step="5" id="w_pln" name="w_pln" value="0" oninput="rebalanceWeights('pln')">
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-emerald w-100 rounded-pill py-2">
+                    Symuluj na prawdziwych danych NBP
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- PRAWA KOLUMNA (7/12): Wykres krzywej kapitału + Wyniki ROI i Odchylenie Standardowe -->
+    <div class="col-lg-7">
+        {% if not simulations %}
+            <div class="paper-card text-center py-5">
+                <h5 class="editorial-title">Brak zapisanych symulacji</h5>
+                <p class="text-secondary small">Ułóż swój pierwszy portfel po lewej stronie, aby uruchomić symulację NBP.</p>
+            </div>
+        {% else %}
+            <!-- Przełącznik zapisanych strategii -->
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                {% for sim in simulations %}
+                <a href="{{ url_for('dashboard', active=sim.strategy.id) }}"
+                   class="strategy-tab {% if active_sim and active_sim.strategy.id == sim.strategy.id %}active{% endif %}">
+                    <div class="small fw-bold">{{ sim.strategy.name }}</div>
+                    <div class="num-tabular" style="font-size: 0.78rem;">
+                        ROI: <strong class="{% if sim.roi_pct >= 0 %}text-success{% else %}text-danger{% endif %}">{{ '+' if sim.roi_pct >= 0 else '' }}{{ sim.roi_pct }}%</strong>
+                        • Ryzyko (σ): {{ sim.annual_volatility_pct }}%
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+
+            {% if active_sim %}
+            <!-- 4 Główne wskaźniki wybranej strategii -->
+            <div class="row g-3 mb-3">
+                <div class="col-6 col-md-3">
+                    <div class="kpi-pill h-100">
+                        <div class="small text-secondary">Wartość końcowa</div>
+                        <div class="fs-5 fw-bold num-tabular mt-1">{{ "{:,.2f}".format(active_sim.final_value_pln) }} zł</div>
+                        <div style="font-size: 0.74rem;" class="text-secondary">Start: {{ "{:,.0f}".format(active_sim.strategy.initial_capital) }} zł</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="kpi-pill h-100">
+                        <div class="small text-secondary">Stopa zwrotu (ROI)</div>
+                        <div class="fs-5 fw-bold num-tabular mt-1 {% if active_sim.roi_pct >= 0 %}text-success{% else %}text-danger{% endif %}">
+                            {{ '+' if active_sim.roi_pct >= 0 else '' }}{{ active_sim.roi_pct }}%
+                        </div>
+                        <div style="font-size: 0.74rem;" class="text-secondary">
+                            {{ '+' if active_sim.profit_pln >= 0 else '' }}{{ "{:,.2f}".format(active_sim.profit_pln) }} PLN
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="kpi-pill h-100">
+                        <div class="small text-secondary">Odchylenie std. (σ)</div>
+                        <div class="fs-5 fw-bold num-tabular mt-1 text-warning">{{ active_sim.annual_volatility_pct }}%</div>
+                        <div style="font-size: 0.74rem;" class="text-secondary">Ryzyko roczne (okres: {{ active_sim.period_volatility_pct }}%)</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="kpi-pill h-100">
+                        <div class="small text-secondary">Max Drawdown</div>
+                        <div class="fs-5 fw-bold num-tabular mt-1 text-danger">-{{ active_sim.max_dd_pct }}%</div>
+                        <div style="font-size: 0.74rem;" class="text-secondary">{{ active_sim.sessions_count }} sesji NBP</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Wykres przebiegu wartości portfela w PLN -->
+            <div class="paper-card mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div>
+                        <h5 class="editorial-title fw-bold mb-0">{{ active_sim.strategy.name }}</h5>
+                        <div class="small text-secondary">
+                            Okres: <strong>{{ active_sim.start_date }}</strong> → <strong>{{ active_sim.end_date }}</strong>
+                            • <span class="badge bg-{{ active_sim.risk_badge }}-subtle text-{{ active_sim.risk_badge }}">{{ active_sim.risk_label }}</span>
+                        </div>
+                    </div>
+                    <form method="POST" action="{{ url_for('delete_strategy', strategy_id=active_sim.strategy.id) }}"
+                          onsubmit="return confirm('Usunąć tę strategię portfelową?');">
+                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill">Usuń portfel</button>
+                    </form>
+                </div>
+                <canvas id="portfolioEquityChart" height="135"></canvas>
+            </div>
+
+            <!-- Rozbicie wyniku na poszczególne składniki portfela -->
+            <div class="paper-card">
+                <h6 class="fw-bold mb-3">Skład portfela i wynik każdego aktywa z osobna</h6>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle small mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Aktywo</th>
+                                <th>Udział</th>
+                                <th>Kurs start NBP</th>
+                                <th>Kurs koniec NBP</th>
+                                <th>Zmiana aktywa</th>
+                                <th class="text-end">Zysk / Strata (PLN)</th>
+                            </tr>
+                        </thead>
+                        <tbody class="num-tabular">
+                            {% for a in active_sim.asset_breakdown %}
+                            <tr>
+                                <td><strong>{{ a.name }}</strong></td>
+                                <td><span class="badge bg-dark">{{ a.weight }}%</span></td>
+                                <td>{{ a.start_price }} zł</td>
+                                <td>{{ a.end_price }} zł</td>
+                                <td class="{% if a.asset_roi >= 0 %}text-success{% else %}text-danger{% endif %} fw-semibold">
+                                    {{ '+' if a.asset_roi >= 0 else '' }}{{ a.asset_roi }}%
+                                </td>
+                                <td class="text-end fw-bold {% if a.gain_pln >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                    {{ '+' if a.gain_pln >= 0 else '' }}{{ "{:,.2f}".format(a.gain_pln) }} zł
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% endif %}
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const ASSET_KEYS = ['xau', 'chf', 'eur', 'usd', 'gbp', 'pln'];
+
+function toggleCustomDates() {
+    const val = document.getElementById('periodPreset').value;
+    const row = document.getElementById('customDateRow');
+    if (val === 'CUSTOM') {
+        row.classList.remove('d-none');
+    } else {
+        row.classList.add('d-none');
+    }
+}
+
+function updateLabels() {
+    let sum = 0;
+    ASSET_KEYS.forEach(k => {
+        const v = parseInt(document.getElementById('w_' + k).value) || 0;
+        document.getElementById('lbl_' + k).innerText = v + '%';
+        sum += v;
+    });
+    const badge = document.getElementById('allocSumBadge');
+    badge.innerText = 'Suma: ' + sum + '%';
+    badge.className = (sum === 100) ? 'badge bg-success rounded-pill num-tabular' : 'badge bg-warning text-dark rounded-pill num-tabular';
+}
+
+// Automatyczne bilansowanie suwaków do dokładnie 100%
+function rebalanceWeights(changedKey) {
+    const changedSlider = document.getElementById('w_' + changedKey);
+    const newVal = parseInt(changedSlider.value) || 0;
+    const remaining = 100 - newVal;
+
+    const others = ASSET_KEYS.filter(k => k !== changedKey);
+    let othersSum = 0;
+    others.forEach(k => {
+        othersSum += parseInt(document.getElementById('w_' + k).value) || 0;
+    });
+
+    if (othersSum === 0) {
+        // Jeśli pozostałe były zerowe, dodaj resztę do XAU lub PLN
+        const fallbackKey = (changedKey === 'xau') ? 'pln' : 'xau';
+        document.getElementById('w_' + fallbackKey).value = remaining;
+    } else {
+        let allocated = 0;
+        others.forEach((k, idx) => {
+            if (idx === others.length - 1) {
+                document.getElementById('w_' + k).value = Math.max(0, remaining - allocated);
+            } else {
+                const oldV = parseInt(document.getElementById('w_' + k).value) || 0;
+                const scaled = Math.round((oldV / othersSum) * remaining);
+                document.getElementById('w_' + k).value = scaled;
+                allocated += scaled;
+            }
+        });
+    }
+    updateLabels();
+}
+
+function applyPreset(title, xau, chf, eur, usd, gbp, pln) {
+    document.getElementById('stratName').value = title;
+    document.getElementById('w_xau').value = xau;
+    document.getElementById('w_chf').value = chf;
+    document.getElementById('w_eur').value = eur;
+    document.getElementById('w_usd').value = usd;
+    document.getElementById('w_gbp').value = gbp;
+    document.getElementById('w_pln').value = pln;
+    updateLabels();
+}
+
+{% if active_sim %}
+const eqCtx = document.getElementById('portfolioEquityChart');
+if (eqCtx) {
+    new Chart(eqCtx, {
+        type: 'line',
+        data: {
+            labels: {{ active_sim.dates | tojson }},
+            datasets: [
+                {
+                    label: 'Wartość portfela (PLN)',
+                    data: {{ active_sim.equity_curve | tojson }},
+                    borderColor: '#0F4C3A',
+                    backgroundColor: 'rgba(15, 76, 58, 0.09)',
+                    borderWidth: 2.5,
+                    fill: true,
+                    tension: 0.2,
+                    pointRadius: 1.5
+                },
+                {
+                    label: 'Kapitał początkowy ({{ active_sim.strategy.initial_capital }} zł)',
+                    data: Array({{ active_sim.dates | length }}).fill({{ active_sim.strategy.initial_capital }}),
+                    borderColor: '#D97706',
+                    borderDash: [6, 6],
+                    borderWidth: 1.5,
+                    pointRadius: 0
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: { labels: { color: '#334155', font: { weight: '600' } } }
+            },
+            scales: {
+                x: { ticks: { color: '#64748B', maxTicksLimit: 8 }, grid: { display: false } },
+                y: { ticks: { color: '#64748B' }, grid: { color: '#E2E8F0' } }
+            }
+        }
+    });
+}
+{% endif %}
+</script>
+{% endblock %}

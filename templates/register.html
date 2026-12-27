@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}Rejestracja — AurumVault BI{% endblock %}
+
+{% block auth_content %}
+<div class="row justify-content-center align-items-center" style="min-height: 78vh;">
+    <div class="col-md-5 col-lg-4">
+        <div class="paper-card p-4 shadow-sm">
+            <h4 class="editorial-title fw-bold text-center mb-1">Utwórz profil inwestora</h4>
+            <p class="text-secondary small text-center mb-4">Zapisuj własne alokacje złota i walut w bazie SQLite</p>
+            <form method="POST">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary">Login (min. 3 znaki)</label>
+                    <input type="text" name="username" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary">Hasło (min. 4 znaki)</label>
+                    <input type="password" name="password" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary">Powtórz hasło</label>
+                    <input type="password" name="confirm_password" class="form-control" required>
+                </div>
+                <button type="submit" class="btn btn-emerald w-100 rounded-pill py-2">Zarejestruj się</button>
+            </form>
+            <div class="text-center mt-3 small">
+                <a href="{{ url_for('login') }}" style="color: #0F4C3A;">Powrót do logowania</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
